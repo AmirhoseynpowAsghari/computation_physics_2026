@@ -1,0 +1,22 @@
+{
+  "Tc_thermodynamic_limit": 2.269185314213022,
+  "grid": [
+    1.8,
+    2.0,
+    2.1,
+    2.15,
+    2.2,
+    2.269185,
+    2.3,
+    2.35,
+    2.4,
+    2.6,
+    2.9,
+    3.2
+  ],
+  "grid_spacing_near_Tc": 0.030815000000000037,
+  "T_peak_c": 2.269185,
+  "T_peak_tau_E": 2.269185,
+  "T_peak_tau_absm": 2.269185,
+  "note": "finite-size pseudocritical grid temperatures; NOT assumed to equal Tc or each other"
+}

@@ -1,0 +1,7 @@
+analysis,T,rep,seed,L,thermal,n_samples,acc_mean,tau_E,tau_absm,warn_E,warn_absm,host,mode,elapsed_s
+E,1.700000,0,50323726,32,8000,40000,0.0292736,2.09106,2.63003,,,e2b.local,quick,4.3
+E,1.700000,1,50323826,32,8000,40000,0.0293159,2.09449,2.79796,,,e2b.local,quick,1.9
+E,1.700000,2,50323926,32,8000,40000,0.0292036,1.86797,2.28795,,,e2b.local,quick,1.9
+E,2.269185,0,50324295,32,17466,150000,0.191851,57.3119,181.649,,run length 150000 < 1000*tau = 181649; tau estimate is preliminary,e2b.local,quick,6.5
+E,2.269185,1,50324395,32,8090,80904,0.192519,50.3574,106.271,,run length 80904 < 1000*tau = 106271; tau estimate is preliminary,e2b.local,quick,3.7
+E,2.269185,2,50324495,32,8000,40000,0.192379,52.348,138.987,run length 40000 < 1000*tau = 52348; tau estimate is preliminary,run length 40000 < 1000*tau = 138987; tau estimate is preliminary,e2b.local,quick,2.1
