@@ -1,0 +1,14 @@
+{
+  "L": 16,
+  "T_hot": 3.5,
+  "Tc": 2.269185314213022,
+  "acceptance_Tc": 0.2432421875,
+  "acceptance_hot": 0.53234375,
+  "indep_samples_Tc": 1.2628507315603792,
+  "indep_samples_hot": 19.135523701855785,
+  "nframes": 100,
+  "seed_Tc": 304469109,
+  "seed_hot": 810308337,
+  "tau_M_Tc_sweeps": 39.59296118728139,
+  "tau_M_hot_sweeps": 2.6129412907131955
+}

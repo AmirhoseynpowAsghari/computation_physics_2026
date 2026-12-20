@@ -1,5 +1,6 @@
 .venv/
-.pytest_cache/
+metropolis_slowdown_Tc.html
 __pycache__/
 *.pyc
-metropolis_slowdown_Tc.html
+.pytest_cache/
+results/checkpoints/

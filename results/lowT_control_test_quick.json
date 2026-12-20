@@ -1,0 +1,10 @@
+{
+  "L": 16,
+  "acceptance_T1.7_mean": 0.02950685459050685,
+  "acceptance_Tc_mean": 0.18658685850019383,
+  "acceptance_lower_at_1.7": true,
+  "hypothesis_supported": true,
+  "tau_E_T1.7_mean": 2.1090269287936922,
+  "tau_E_Tc_mean": 21.061039942192565,
+  "tau_E_lower_at_1.7": true
+}

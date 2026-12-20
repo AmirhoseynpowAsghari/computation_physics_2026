@@ -1,106 +1,255 @@
-# Critical slowing down in the 2D Ising model — and how cluster algorithms fix it
+# 2D Ising Monte Carlo: algorithmic overlaps and critical slowing down
 
-This project demonstrates **critical slowing down**: near the 2D Ising critical
-temperature, Metropolis single-spin-flip Monte Carlo still produces *correct*
-equilibrium samples, but consecutive configurations stay strongly correlated.
-The integrated autocorrelation time τ peaks at the transition and grows with
-system size as **τ ~ L^z with z ≈ 2.17**, so the cost of obtaining one
-*independent* sample explodes — while the **Wolff** single-cluster and
-**Swendsen–Wang** cluster algorithms largely remove this effect (z ≈ 0.2–0.35).
+**Main message:** Metropolis gives the correct equilibrium distribution, but near the
+phase transition ($T_c=2/\ln(1+\sqrt2)\approx2.269185$) consecutive configurations stay
+correlated for a long time. The integrated autocorrelation time $\tau$ peaks near $T_c$
+and grows like $\tau\sim L^z$ with $z\approx2.17$ for local Metropolis updates, so the
+CPU time and trajectory storage per independent sample explode. Wolff and
+Swendsen–Wang cluster updates largely remove this critical slowing down.
 
-Everything in this repository serves that one message: Metropolis remains valid
-near Tc but becomes increasingly expensive per independent sample; cluster
-methods change the scaling, not just the constant.
-
-## Repository layout
-
-| Path | What it is |
-|---|---|
-| `ising/` | Reusable, numba-accelerated module: `core.py` (exact 4×4 enumeration + 2D lattice), `sampling.py` (Metropolis / Wolff / Swendsen–Wang, overlap measures, sweep-equivalent τ), `analysis.py` (τ_int, N_eff, ACF, fits, bootstrap, error targets), `metadata.py` (hardware/software stamps) |
-| `tests/test_ising.py` | 10 pytest tests: exact 4×4 enumeration vs all three samplers, N_eff formula, τ_int on synthetic AR(1), overlap limits |
-| `scripts/run_benchmarks.py` | Analyses A–E with `--quick` / `--full` / `--only`, checkpoints & resume (`results/state.json`), independent per-run seeds |
-| `MCMC_Ising_Algorithmic_Overlaps.ipynb` | 30-minute-talk narrative notebook with animation (§12) |
-| `results/` | CSV/JSON data + `metadata.json` (sandbox vs local hosts are tagged per row, never mixed) |
-| `figures/` | All analysis figures (PNG + PDF, ≥200 dpi, projector-sized fonts) |
-| `presentation_figures/` | The 8 talk figures in presentation order (plus extras) |
-| `PLAN.md` | Task breakdown and integrity rules this work follows |
+This repository contains the original classroom companion notebook
+(`MCMC_Ising_Algorithmic_Overlaps.ipynb`: algorithmic overlaps, equilibrium observables,
+Wolff clusters, Metropolis animation) **plus** the critical-slowing-down extension:
+reusable Numba code in `ising/`, benchmark/figure/table scripts in `scripts/`, tests in
+`tests/`, saved raw results in `results/`, figures in `figures/`, presentation-ready
+figures in `presentation_figures/`, and the detailed interpretation in
+[`RESULTS.md`](RESULTS.md).
 
 ## Quick start
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pytest                       # tests: 10 passed
-.venv/bin/python scripts/run_benchmarks.py --quick   # sandbox-scale run (~5 min)
-.venv/bin/python scripts/run_benchmarks.py --full    # full run, local machine
+pip install -r requirements.txt
+
+# tests: exact 4x4 vs all algorithms, N_eff formula, AR(1) tau_int, overlap,
+# Wolff sweep-equivalent conversion, checkpoint/resume
+python -m pytest -q
+
+# quick mode (preliminary, time-budgeted < 5 min, resumable)
+python scripts/run_benchmarks.py --quick
 ```
 
-* `--quick` = sizes L ≤ 32, production ≤ 60k sweeps — **preliminary** numbers,
-  produced in the sandbox and labelled as such.
-* `--full` = all sizes up to L = 64, production up to 1000×τ (10^6 sweep cap),
-  ≥ 3 independent repetitions per condition — use this for final numbers.
-* `--only A,B,C,D,E,figures,presentation` runs a subset; results resume from
-  `results/state.json`; `--fresh` starts over; `--seed N` sets the base seed
-  (every run derives an independent stream from it).
-* The notebook: `.venv/bin/jupyter nbconvert --execute --inplace MCMC_Ising_Algorithmic_Overlaps.ipynb`.
+`--quick` writes `results/*_quick.csv|json|npz`, `figures/*_quick.png|pdf` and
+`presentation_figures/01..08` (all labelled **QUICK MODE — preliminary sandbox
+results**). Every completed run is checkpointed in `results/checkpoints/quick/`; if
+the time budget (`--time-budget 280`, default 285 s) interrupts the run, rerunning the
+same command resumes and skips completed work. Use `--force` to recompute. Figures and
+tables can be regenerated without simulation:
 
-## Key results (quick mode, sandbox `e2b.local`, 2026-12-19)
+```bash
+python scripts/make_figures.py --mode quick
+python scripts/make_tables.py  --mode quick
+```
 
-### τ at Tc, per size (sweep-equivalents, mean of 3 reps; `results/B_tau_vs_L.csv`)
+### Full mode (publication-quality, run locally)
 
-| L | τ_E Metropolis | τ_E Wolff | τ_E SW | τ_\|m\| Metropolis | τ_\|m\| Wolff | τ_\|m\| SW | ⟨K⟩ Wolff |
-|---|---|---|---|---|---|---|---|
-| 8  | 6.98  | 1.12 | 2.58 | 10.39 | 1.02 | 2.46 | 0.646 |
-| 12 | 12.41 | 1.24 | 2.87 | 21.08 | 1.08 | 2.68 | 0.585 |
-| 16 | 17.80 | 1.43 | 3.26 | 35.77 | 1.19 | 2.98 | 0.545 |
-| 24 | 38.84 | 1.57 | 3.75 | 121.37 | 1.28 | 3.28 | 0.492 |
-| 32 | 55.97 | 1.81 | 3.84 | 209.88 | 1.38 | 3.32 | 0.457 |
+```bash
+python scripts/run_benchmarks.py --full --time-budget 21600
+# optional, expensive: also add L=64
+python scripts/run_benchmarks.py --full --include-64 --time-budget 43200
+# regenerate figures/tables from the saved full results if needed
+python scripts/make_figures.py --mode full
+python scripts/make_tables.py  --mode full
+```
 
-### Fitted exponents τ ~ L^z at Tc (`results/B_zfits.json`, 1000 bootstrap resamples)
+Full mode uses $L\in\{8,12,16,24,32,48\}$ (+64 with `--include-64`) at $T_c$,
+$L=32$ for the $\tau(T)$ scan with 17 temperatures dense near $T_c$, 3 independent
+seeds per condition, pilot estimates of $\tau$ for equilibration/production lengths,
+and extends any chain shorter than $1000\max(\tau_E,\tau_{|m|})$ up to the sample cap
+(`max_samples=3,000,000`) with warnings recorded in CSV. It is resumable and writes
+`*_full` files labelled **FULL MODE**; full and quick results are never mixed in one
+file or plot. On a slower machine use a larger budget or `--time-budget 0` (no limit);
+rerunning resumes from checkpoints.
 
-| Observable | Metropolis | Wolff | Swendsen–Wang | Literature reference |
-|---|---|---|---|---|
-| E       | 1.53 ± 0.03 | 0.34 ± 0.01 | 0.31 ± 0.01 | Metropolis z ≈ 2.17 (order-parameter observable); clusters z ≈ 0.2–0.35 |
-| \|m\|   | **2.24 ± 0.08** | **0.22 ± 0.01** | **0.23 ± 0.02** | Metropolis 2.17 ± 0.02; Wolff ≈ 0.25 in sweep units; SW 0.2–0.35 |
+## What was fixed from the original notebook
 
-The order-parameter (`|m|`) exponent for Metropolis agrees with the literature
-value within ~1σ; E is systematically lower (short-range observable, see
-`RESULTS.md` limitations). Cluster exponents sit inside the literature ranges.
+1. **Effective sample count**: with $\tau_{\rm int}=\frac12+\sum_{k\ge1}\rho(k)$,
+   $N_{\rm eff}=N_{\rm samples}/(2\tau_{\rm int})$. All print/animation text and new
+   analyses use $N/(2\tau)$ (the old animation used $N/\tau$).
+2. **Overlap definition**: `simulate` now returns the **spin overlap**
+   $\langle\delta_{s_i(t),s_i(t+n)}\rangle$ for all three methods. The Wolff
+   cluster-mask overlap is returned separately as `U_cluster` (NaN for the other
+   methods) and plotted separately.
+3. **Observable for $\tau$**: $\tau$ is estimated from energy $E$ and $|m|$, never
+   signed $m$ (signed $m$ below $T_c$ mixes in $\pm m$ tunnelling).
+4. **Fair unit for Wolff**: one Wolff update is not a sweep. Lags/times are converted
+   with the measured mean cluster fraction $\langle K\rangle=\langle|C|\rangle/N$:
+   $\tau_{\rm sweep}=\tau_{\rm native}\langle K\rangle$ and
+   $t_{\rm sweep\text{-}eq}=t_{\rm update}/\langle K\rangle$. Native updates,
+   sweep-equivalents and CPU time are distinguished in every file/caption. For Wolff
+   the time per independent sample is algebraically
+   $t_{\rm sweep\text{-}eq}\cdot 2\tau_{\rm sweep}=t_{\rm update}\cdot2\tau_{\rm native}$.
+5. **$\tau_{\rm int}$ window**: automatic window stopping at $w\ge6\tau_{\rm int}$;
+   every chain records `n_over_tau_*`, `run_length_ok` and a warning if
+   $N_{\rm samples}<1000\max(\tau_E,\tau_{|m|})$ or the window did not converge.
 
-### Time per independent sample at Tc, SE = 10⁻³ (L = 32, mean of 3 reps; `results/C_benchmarks.csv`)
+The notebook was updated with the same fixes and re-executed end-to-end; its saved
+outputs use the corrected definitions.
 
-| Target | Metropolis | Wolff | Swendsen–Wang | Metropolis/Wolff |
-|---|---|---|---|---|
-| ⟨E⟩        | 45.7 s  | 2.21 s | 4.77 s  | **20.7×** |
-| ⟨\|m\|⟩    | 366 s   | 5.56 s | 13.8 s  | **65.8×** |
+## Quick-mode sandbox results (preliminary)
 
-Time-to-target scaling at Tc: Metropolis **L^1.8** (E) and **L^3.6** (|m|)
-versus L^0.5–1.9 for the cluster methods (3 sizes, quick mode). Off-critical
-control at T = 3.5: Metropolis is the *fastest* for ⟨E⟩ (0.32 s vs 0.67 s
-Wolff) — the slowdown is specific to criticality.
+Generated by `python scripts/run_benchmarks.py --quick` on the sandbox machine:
+Intel Core i7-7500U (2 physical / 4 logical cores), 7.884 GB RAM, Windows 10,
+Python 3.14.10, NumPy 2.5.5, Numba 0.68.1, Matplotlib 3.11.2, single-threaded
+(`NUMBA_NUM_THREADS=1`); full metadata is in `results/metadata_quick.json`. These are
+**preliminary quick-mode numbers** (small lattices, short runs) and must not be
+presented as publication-quality measurements. All quick production chains at $T_c$
+and $T=3.5$ satisfied $N\ge1000\max(\tau_E,\tau_{|m|})$ after automatic extension.
 
-### Memory (`results/D_memory.csv`, `D_storage.json`, fresh process per algorithm)
+### $\tau$ at $T_c$ and cost (mean ± SEM over 3 seeds)
 
-| | Metropolis | Wolff | Swendsen–Wang |
-|---|---|---|---|
-| Peak RSS (fresh process) | 166 MB | 173 MB | 178 MB |
-| JIT + runtime growth | 74.8 MB | 82.5 MB | 87.6 MB |
-| Trajectory arrays (20k samples) | 0.31 MB | 0.31 MB | 0.31 MB |
-| Storage to reach SE = 10⁻³ at Tc | **18.0 MB** | 1.1 MB | 1.1 MB |
+Wolff in sweep-equivalents ($\tau_{\rm native}\langle K\rangle$); time per independent
+sample uses $|m|$: $t_{\rm sweep\text{-}eq}\,2\tau_{|m|}$; time-to-target-error uses
+$\sigma=\sqrt{2\tau_{\rm int}\operatorname{Var}(O)/N_{\rm samples}}$ with target
+standard error $10^{-3}$.
 
-Peak RSS is comparable across algorithms (interpreter + numba runtime dominate;
-no method is claimed to use more RAM than measured). The real difference is
-*storage*: Metropolis needs ~16× more kept samples to reach the same error.
+| L | Method | $\tau_E$ (sweep-eq) | $\tau_{\lvert m\rvert}$ (sweep-eq) | $\langle K\rangle$ | time/ind. sample ($\lvert m\rvert$) | time-to-target $E$ | time-to-target $\lvert m\rvert$ |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 8 | Metropolis | 5.99 ± 0.28 | 8.81 ± 0.37 | 1 | 0.060 ms | 3.68 s | 2.58 s |
+| 8 | Wolff | 0.96 ± 0.09 | 0.92 ± 0.08 | 0.655 | 0.013 ms | 1.20 s | 0.510 s |
+| 8 | Swendsen–Wang | 2.65 ± 0.25 | 2.50 ± 0.21 | 1 | 0.032 ms | 3.31 s | 1.45 s |
+| 12 | Metropolis | 11.74 ± 1.86 | 20.72 ± 4.00 | 1 | 0.352 ms | 9.51 s | 13.0 s |
+| 12 | Wolff | 1.41 ± 0.11 | 1.30 ± 0.19 | 0.586 | 0.028 ms | 1.42 s | 1.10 s |
+| 12 | Swendsen–Wang | 2.76 ± 0.23 | 2.76 ± 0.24 | 1 | 0.072 ms | 3.44 s | 2.72 s |
+| 16 | Metropolis | 20.53 ± 0.51 | 39.43 ± 1.06 | 1 | 1.031 ms | 15.8 s | 35.2 s |
+| 16 | Wolff | 1.54 ± 0.05 | 1.28 ± 0.08 | 0.558 | 0.052 ms | 1.81 s | 1.84 s |
+| 16 | Swendsen–Wang | 3.32 ± 0.24 | 3.04 ± 0.24 | 1 | 0.155 ms | 5.37 s | 5.98 s |
+| 24 | Metropolis | 38.10 ± 1.03 | 93.29 ± 11.84 | 1 | 6.958 ms | 42.6 s | 224 s |
+| 24 | Wolff | 1.82 ± 0.10 | 1.46 ± 0.00 | 0.490 | 0.119 ms | 2.30 s | 3.95 s |
+| 24 | Swendsen–Wang | 3.74 ± 0.08 | 3.06 ± 0.08 | 1 | 0.291 ms | 5.38 s | 9.52 s |
 
-### Low-temperature control (E)
+At the largest quick lattice $L=24$, the time per independent sample for $|m|$ is
+**58.3× smaller for Wolff and 23.9× smaller for Swendsen–Wang than Metropolis**;
+time-to-target-error (SE $10^{-3}$) is **56.7× / 23.5× smaller for $|m|$** and
+**18.6× / 7.9× smaller for $E$** (from `results/key_numbers_quick.json`). At the
+non-critical temperature $T=3.5$, the Metropolis cost exponent drops from
+$4.29\pm0.19$ at $T_c$ to $2.37\pm0.19$ for $|m|$ (roughly the $L^2$ sweep cost),
+showing the extra $L^z$ slowdown is specific to criticality.
 
-At T = 1.7 the Metropolis acceptance is 0.029 — six times *lower* than at Tc
-(0.192) — yet τ_E(1.7) = 2.02 ≪ τ_E(Tc) = 53.3. Critical slowing down is not
-driven by the raw acceptance rate (`results/E_verdict.json`: SUPPORTED).
+### Dynamic exponent fits $\tau\sim L^z$ (quick, $L\in[8,24]$)
 
-## Talk figures
+| Method | Observable | $z$ ± bootstrap error | 95% CI | Literature reference (not a fit target) |
+|---|---|---:|---|---|
+| Metropolis | $E$ | 1.70 ± 0.05 | [1.61, 1.80] | ≈2.17 (local Metropolis) |
+| Metropolis | $\lvert m\rvert$ | 2.15 ± 0.10 | [1.92, 2.33] | ≈2.17 |
+| Wolff | $E$ | 0.56 ± 0.08 | [0.41, 0.72] | ≈0.25 (sweep units) |
+| Wolff | $\lvert m\rvert$ | 0.39 ± 0.07 | [0.28, 0.54] | ≈0.25 |
+| Swendsen–Wang | $E$ | 0.33 ± 0.07 | [0.20, 0.45] | 0.2–0.35 |
+| Swendsen–Wang | $\lvert m\rvert$ | 0.20 ± 0.07 | [0.07, 0.31] | 0.2–0.35 |
 
-`presentation_figures/` holds the 8 figures in presentation order (equilibrium
-observables → τ(T) next to c(T) → Tc-vs-3.5 animation → energy ACF → τ vs L
-with z fits → time per independent sample → memory comparison → Wolff cluster
-before/after). See `RESULTS.md` for the figure-by-figure interpretation and all
-limitations.
+Fits are unweighted log–log OLS over all four quick sizes, with bootstrap errors over
+the 3 independent seeds per size; the fit range is short and quick-mode values are
+preliminary. The Metropolis $|m|$ exponent agrees with the reference value, while
+$\tau_E$ comes out lower (1.70) and Wolff higher (0.39–0.56) on this small range —
+reported as measured; see `RESULTS.md` for discussion.
+
+### Working memory and storage (measured vs derived)
+
+Working memory was measured in a **fresh process per algorithm and L** after JIT
+warm-up. Peak RSS across the memory table is 133.8–134.9 MB for every algorithm/L, dominated by Python,
+NumPy and Numba runtime; the steady-state RSS increase during updates is only
+0.059–0.105 MB (near the RSS noise floor). `tracemalloc` resolves the actual per-update
+kernel allocations: at $L=128$ they are 2.9 KB (Metropolis, O(1) workspace),
+146.4 KB (Wolff; source arrays $9N=147{,}456$ B) and 258.4 KB (Swendsen–Wang;
+$17N=278{,}528$ B) — all O(N), with cluster methods slightly larger. **We do not claim
+Metropolis uses less RAM; working memory is similar and small for all three.**
+The meaningful memory difference is trajectory storage: keeping a chain long enough
+to reach the same effective sample count or target error is much more expensive for
+Metropolis (derived from measured $\tau$ and variance, not allocated):
+
+| L | Method | peak RSS (MB) | ΔRSS (MB) | tracemalloc kernel peak (KB) | configs for $N_{\rm eff}=1000$ ($\lvert m\rvert$, MB) | observables for SE($\lvert m\rvert$)=$10^{-3}$ (MB) |
+|---:|---|---:|---:|---:|---:|---:|
+| 8 | Metropolis | 133.9 | 0.059 | 2.7 | 1.07 | 11.47 |
+| 8 | Wolff | 134.2 | 0.062 | 3.0 | 0.17 | 1.74 |
+| 8 | Swendsen–Wang | 134.0 | 0.074 | 3.4 | 0.30 | 3.43 |
+| 16 | Metropolis | 133.8 | 0.066 | 2.9 | 19.25 | 41.05 |
+| 16 | Wolff | 133.9 | 0.062 | 4.6 | 1.12 | 2.50 |
+| 16 | Swendsen–Wang | 134.2 | 0.062 | 6.4 | 1.48 | 3.54 |
+| 24 | Metropolis | 134.8 | 0.059 | 2.9 | 102.49 | 92.17 |
+| 24 | Wolff | 134.4 | 0.070 | 7.5 | 3.28 | 3.01 |
+| 24 | Swendsen–Wang | 134.0 | 0.066 | 11.4 | 3.36 | 3.06 |
+
+Full tables (including cost exponents, all memory sizes and exact validation) are in
+[`results/tables_quick.md`](results/tables_quick.md).
+
+### Checks and controls (quick)
+
+- **Exact $4\times4$ enumeration at $T=2.3$**: all three algorithms agree within $2\sigma$:
+  Metropolis $z=+0.67$, Wolff $z=-1.17$, Swendsen–Wang $z=+0.37$
+  (`results/validation_4x4_summary_quick.csv`).
+- **Low-temperature control ($L=16$)**: Metropolis acceptance is *lower* at $T=1.7$
+  (0.0295) than at $T_c$ (0.1866), while $\tau_E$ is *smaller* (2.11 vs 21.06 sweeps).
+  Both conditions of the hypothesis hold, supporting the interpretation that critical
+  slowing down comes from large critical domains rather than low acceptance alone
+  (`results/lowT_control_test_quick.json`).
+- **Peaks in $\tau(T)$ vs $c(T)$** ($L=16$ quick grid): grid maximum of $c$ at
+  $T=2.3000$, of $\tau_E$ and $\tau_{|m|}$ at $T=2.3500$ (exact $T_c=2.269185$). The
+  discrete grid is coarse and finite-size pseudocritical peaks need not coincide; no
+  coincidence is assumed.
+
+## Presentation figures (`presentation_figures/`, in order)
+
+1. `01_equilibrium_observables` — $e$, $|m|$, $c$ vs $T$ for all three algorithms.
+2. `02_tau_vs_T_and_specific_heat` — Metropolis $\tau_E,\tau_{|m|}$ next to $c(T)$.
+3. `03_metropolis_animation` (PNG/PDF + GIF) — Metropolis at $T_c$ vs $T=3.5$; $N_{\rm eff}=n/(2\tau)$.
+4. `04_energy_acf_at_Tc` — energy ACF at $T_c$ for the three algorithms in sweep-equivalents.
+5. `05_tau_vs_L_with_z_fits` — $\tau_E$ and $\tau_{|m|}$ vs $L$ at $T_c$ with $z$ fits.
+6. `06_time_per_independent_sample` — wall time per independent sample vs $L$, $T_c$ vs $T=3.5$.
+7. `07_memory_comparison` — measured working memory (honest) and derived storage.
+8. `08_wolff_before_cluster_after` — Wolff before/cluster/after snapshot.
+
+Each presentation figure has matching PNG and PDF (≥200 dpi, large fonts, fixed
+colors: Metropolis blue, Wolff orange, Swendsen–Wang green, $T_c$ gray dashed) and is
+labelled QUICK MODE for the committed sandbox files. Running full mode regenerates
+the same names with the FULL MODE label and full-mode data.
+
+## Repository layout
+
+```
+ising/                 reusable Numba kernels, statistics, experiments, utilities
+scripts/               run_benchmarks.py, make_figures.py, make_tables.py,
+                       memory_worker.py (fresh-process memory measurement)
+tests/                 pytest suite
+results/               raw + summary CSV/JSON/NPZ (_quick committed; _full local)
+figures/               all figures (*_quick committed; *_full local)
+presentation_figures/  01..08 in presentation order
+PLAN.md                pre-change repository inventory and plan
+RESULTS.md             figure-by-figure interpretation, numbers, limitations
+MCMC_Ising_Algorithmic_Overlaps.ipynb   original notebook, fixed and re-executed
+```
+
+## Reproducibility and conventions
+
+- Every run receives an explicit seed derived deterministically from base seed
+  (2026), condition, algorithm and seed index; independent seeds for independent runs;
+  pilot seeds are separate from production seeds. Seeds are stored in every raw row.
+- Random numbers: Numba's `np.random` seeded explicitly before each run; all runs are
+  single-threaded (`NUMBA_NUM_THREADS=1`, recorded in metadata). Timings use
+  `time.perf_counter` and `time.process_time`; JIT compilation is timed separately in
+  `metadata_*.json` and excluded from update timings (warm-up call first).
+- `native update` = one Metropolis sweep / one Wolff cluster flip / one SW sweep.
+  `sweep-equivalent` = native update × $\langle K\rangle$ for Wolff (1 for Metropolis
+  and SW). `CPU/wall time` comes from the timing microbenchmark after equilibration.
+  No per-update comparison between algorithms is made without sweep-equivalent or
+  CPU-time conversion.
+- Checkpoints and CSVs are written with temporary files and atomic replace where it
+  matters; `--time-budget` stops before starting new work once exceeded.
+
+## Limitations (quick mode and in general)
+
+- Quick mode uses small lattices ($L\le24$, $\tau(T)$ at $L=16$ instead of 32), short
+  chains and only 3 seeds; its exponents and timings are preliminary and can have
+  sizable finite-size and statistical biases. In particular the Metropolis $\tau_E$
+  and Wolff exponents differ from literature values on this short fit range.
+- Literature exponents are quoted as reference only; fits include all available sizes
+  and no fit range or parameter was tuned to match them.
+- Finite-size pseudocritical temperatures differ from the exact thermodynamic $T_c$;
+  the coarse temperature grid limits peak localization.
+- `time.process_time` on Windows has coarse resolution, so CPU-time SEM can be large;
+  wall-clock timings are the primary cost measure.
+- RSS deltas at these small $L$ are near the noise floor; working-memory conclusions
+  rely on both RSS and `tracemalloc` kernel allocations.
+- Storage numbers for $N_{\rm eff}=1000$ / SE $=10^{-3}$ are derived from measured
+  $\tau$ and variance, not measured allocations.
+- Full-mode results must be generated locally on the user's machine; they will be
+  labelled FULL MODE and saved with `_full` suffixes, never mixed with the quick
+  sandbox files.
