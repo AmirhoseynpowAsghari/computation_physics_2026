@@ -1,0 +1,10 @@
+numpy
+numba
+matplotlib
+psutil
+nbformat
+nbclient
+pytest
+# optional: build the presentation handout PDF (handout.typ)
+typst
+pymupdf
