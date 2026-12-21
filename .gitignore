@@ -3,3 +3,8 @@
 __pycache__/
 *.pyc
 metropolis_slowdown_Tc.html
+films/*.mp4
+films/*.mov
+films/*.webm
+films/*.avi
+films/*.mkv
